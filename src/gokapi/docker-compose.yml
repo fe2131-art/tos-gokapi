@@ -1,0 +1,172 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Gokapi image
+    # (f0rc3/gokapi on Docker
+    # Hub, the project's own
+    # image), version-pinned to
+    # the v2.2.4 tag for amd64
+    # and arm64 (verified from
+    # the Docker Hub API), not
+    # latest. The image is
+    # bundled unmodified.
+    # Gokapi is AGPL-3.0
+    # licensed, bundled
+    # dependencies under their
+    # own licences, and the
+    # Gokapi name is a trademark
+    # of its owner (see the
+    # .lang, disclosed in all 26
+    # languages). It is a file
+    # sharing server with
+    # expiring, download-limited
+    # links in one container;
+    # the embedded SQLite
+    # database is used, no
+    # external database.
+    image: f0rc3/gokapi:v2.2.4
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # /app/data and /app/config
+    # are the TOS app data
+    # folder's data/ and
+    # config/ subfolders and the
+    # image's own data and
+    # config locations: uploaded
+    # files, the SQLite
+    # database, users, settings,
+    # config/config.json and
+    # data/initial-password.txt
+    # (the generated
+    # administrator password, see
+    # below) live there and
+    # survive recreation.
+    # Privacy: anyone who can
+    # read the app data folder
+    # can read them; protect and
+    # back it up. Deleting the
+    # app data folder deletes
+    # them (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/app/data
+      - /Volume1/DockerAppData/__APP_ID__/config:/app/config
+    # Web interface (53842
+    # inside the container) at
+    # http://<NAS>:18410/, admin
+    # login at /admin. The
+    # upstream first-start setup
+    # wizard is unauthenticated,
+    # so the wrapper below seeds
+    # the configuration on first
+    # start instead: a random
+    # password is generated into
+    # data/initial-password.txt
+    # in the app data folder and
+    # set for the administrator
+    # account "admin" with the
+    # image's own
+    # --deployment-password
+    # option; no setup wizard is
+    # ever exposed and no fixed
+    # credential is packaged.
+    # The seeded public URL is
+    # relative ("/"), so
+    # download links are
+    # relative paths; edit
+    # ServerUrl in
+    # config/config.json in the
+    # app data folder and
+    # restart the app to make
+    # them absolute. The HTTP is
+    # unencrypted, so use it
+    # only on a trusted LAN and
+    # never expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages). Only this one
+    # host port is published.
+    ports:
+      - "18410:53842"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    user: "0:0"
+    # Root is explicit, because
+    # the official image
+    # declares no user and runs
+    # as root by default; the
+    # upstream DOCKER_NONROOT
+    # switch is deprecated and
+    # the documented --user
+    # alternative needs volume
+    # ownership this package
+    # cannot guarantee on TOS.
+    # This root exemption is
+    # disclosed in the .lang in
+    # all 26 languages.
+    # Third-party API
+    # disclosure: no external
+    # service is contacted by
+    # default; S3 storage and
+    # OpenID Connect login
+    # connect only to services
+    # the administrator
+    # configures. This is
+    # disclosed in the .lang in
+    # all 26 languages.
+    # Wrapper: on first start
+    # only (no config.json yet),
+    # generate a random
+    # 32-hex-character password
+    # into initial-password.txt
+    # with mode 600 and random
+    # salts, seed config.json
+    # (internal authentication,
+    # administrator "admin",
+    # SQLite in the data folder,
+    # relative public URL), and
+    # set the password with the
+    # image's own
+    # --deployment-password
+    # option, which creates the
+    # super-admin account. An
+    # existing config.json is
+    # never overwritten, so the
+    # password and settings
+    # survive recreation. Then
+    # exec the image's own
+    # entrypoint (tini +
+    # /app/run.sh).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /app/data /app/config
+        if [ ! -s /app/config/config.json ]; then
+          pw=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          printf %s "$pw" > /app/data/initial-password.txt
+          chmod 600 /app/data/initial-password.txt
+          salt1=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          salt2=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          printf '{"Authentication":{"Method":0,"SaltAdmin":"%s","SaltFiles":"%s","Username":"admin","HeaderKey":"","OauthProvider":"","OAuthClientId":"","OAuthClientSecret":"","OauthGroupScope":"","OAuthRecheckInterval":0,"OAuthGroups":null,"OnlyRegisteredUsers":false},"Port":":53842","ServerUrl":"/","RedirectUrl":"https://github.com/Forceu/Gokapi/","PublicName":"Gokapi","DataDir":"data","DatabaseUrl":"sqlite://./data/gokapi.sqlite","ConfigVersion":22,"MaxFileSizeMB":102400,"MaxMemory":50,"ChunkSize":45,"MaxParallelUploads":3,"Encryption":{"Level":0,"Cipher":null,"Salt":"","Checksum":"","ChecksumSalt":""},"UseSsl":false,"PicturesAlwaysLocal":false,"SaveIp":false,"IncludeFilename":false}' "$salt1" "$salt2" > /app/config/config.json
+          /app/gokapi --deployment-password "$pw"
+        fi
+        exec /sbin/tini -- /app/run.sh
+    healthcheck:
+      # HTTP probe of the web
+      # interface with the
+      # image's own curl (the
+      # image's own healthcheck
+      # uses the same tool).
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; curl -fsS -o /dev/null http://127.0.0.1:53842/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18410
+    protocol: http
