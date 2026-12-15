@@ -91,20 +91,16 @@ services:
       - "18410:53842"
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-    user: "0:0"
-    # Root is explicit, because
-    # the official image
-    # declares no user and runs
-    # as root by default; the
-    # upstream DOCKER_NONROOT
-    # switch is deprecated and
-    # the documented --user
-    # alternative needs volume
-    # ownership this package
-    # cannot guarantee on TOS.
-    # This root exemption is
-    # disclosed in the .lang in
-    # all 26 languages.
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # the unprivileged uid 1000. The image declares no user;
+    # the upstream DOCKER_NONROOT switch is deprecated, but the
+    # documented --user alternative is now viable because the
+    # TOS installer chowns the app data folders (/app/data,
+    # /app/config) to this UID (same guarantee the
+    # Healthchecks 999:999 remediation relies on). The
+    # wrapper execs the image's own entrypoint (tini +
+    # /app/run.sh) as this user.
+    user: "1000:1000"
     # Third-party API
     # disclosure: no external
     # service is contacted by
